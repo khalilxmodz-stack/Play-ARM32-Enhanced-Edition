@@ -10,6 +10,7 @@ on:
       - 'deps/**'
       - 'build_android/**'
       - 'build_retro/**'
+      - '.github/workflows/android-arm32.yml'
   workflow_dispatch:
   workflow_call:
 
@@ -62,7 +63,7 @@ jobs:
           set -euo pipefail
           APK="build_android/build/outputs/apk/release/Play-release-unsigned.apk"
           test -s "$APK"
-          zipalign -c -v 4 "$APK"
+          "$ANDROID_SDK_ROOT/build-tools/35.0.0/zipalign" -c -v 4 "$APK"
           unzip -Z1 "$APK" | tee "$RUNNER_TEMP/apk-files.txt"
           grep -qx 'lib/armeabi-v7a/libPlay.so' "$RUNNER_TEMP/apk-files.txt"
           if grep -Eq '^lib/(arm64-v8a|x86|x86_64)/' "$RUNNER_TEMP/apk-files.txt"; then
