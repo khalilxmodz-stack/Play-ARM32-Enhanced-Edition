@@ -133,6 +133,7 @@ jobs:
 
           No performance gain is claimed until it is measured on the same device, game, scene, resolution, and thermal conditions against a recorded baseline. Correct emulation takes priority over speed.
           """)
+          PY
 
           git add -A
           if [[ -n "$(git ls-files -u)" ]]; then
