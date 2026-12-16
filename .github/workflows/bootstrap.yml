@@ -36,6 +36,9 @@ jobs:
             exit 0
           fi
 
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git remote add upstream https://github.com/jpd002/Play-.git
           git fetch --no-tags upstream master
           git merge --no-commit --allow-unrelated-histories -X theirs upstream/master
@@ -138,8 +141,6 @@ jobs:
             exit 1
           fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Merge upstream Play! source and initialize ARM32 port"
 
           # Upstream history is merged with target main as the first parent, so this is a fast-forward push.
