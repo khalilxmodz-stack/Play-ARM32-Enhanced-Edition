@@ -1,0 +1,83 @@
+name: Android ARM32
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'CMakeLists.txt'
+      - 'GameConfig.xml'
+      - 'Source/**'
+      - 'deps/**'
+      - 'build_android/**'
+      - 'build_retro/**'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build-arm32:
+    name: Build and verify armeabi-v7a APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout source and submodules
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install pinned Android toolchain
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;29.0.14206865" \
+            "cmake;3.31.1"
+
+      - name: Build ARMv7 release APK
+        working-directory: build_android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace clean assembleRelease
+
+      - name: Verify APK contains only 32-bit ARM native code
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="build_android/build/outputs/apk/release/Play-release-unsigned.apk"
+          test -s "$APK"
+          zipalign -c -v 4 "$APK"
+          unzip -Z1 "$APK" | tee "$RUNNER_TEMP/apk-files.txt"
+          grep -qx 'lib/armeabi-v7a/libPlay.so' "$RUNNER_TEMP/apk-files.txt"
+          if grep -Eq '^lib/(arm64-v8a|x86|x86_64)/' "$RUNNER_TEMP/apk-files.txt"; then
+            echo "Unexpected non-ARM32 native library found in APK."
+            exit 1
+          fi
+          unzip -p "$APK" lib/armeabi-v7a/libPlay.so > "$RUNNER_TEMP/libPlay.so"
+          readelf -h "$RUNNER_TEMP/libPlay.so" | grep -Eq 'Class:[[:space:]]+ELF32'
+          readelf -h "$RUNNER_TEMP/libPlay.so" | grep -Eq 'Machine:[[:space:]]+ARM'
+
+      - name: Prepare artifact
+        run: cp build_android/build/outputs/apk/release/Play-release-unsigned.apk Play-ARM32-release-unsigned.apk
+
+      - name: Upload ARM32 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Play-ARM32-Enhanced-Edition
+          path: Play-ARM32-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 14
