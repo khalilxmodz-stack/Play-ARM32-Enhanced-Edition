@@ -49,7 +49,7 @@
         app:iconSpaceReserved="false">
 
         <ListPreference
-            android:defaultValue="1"
+            android:defaultValue="7"
             android:entries="@array/pref_theme_selection_titles"
             android:entryValues="@array/pref_theme_selection_values"
             android:key="ui.theme_selection"

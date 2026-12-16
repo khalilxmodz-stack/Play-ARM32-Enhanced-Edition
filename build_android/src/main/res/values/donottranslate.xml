@@ -13,6 +13,7 @@
 		<item>4</item>
 		<item>5</item>
 		<item>6</item>
+		<item>7</item>
     </string-array>
     
     <!-- ROM File Type Arrays -->
@@ -27,6 +28,16 @@
 	
 	<string-array name="homebrew">
 		<item>elf</item>
+	</string-array>
+
+	<string-array name="pref_emu_general_speed_values">
+		<item>25</item>
+		<item>50</item>
+		<item>75</item>
+		<item>100</item>
+		<item>125</item>
+		<item>150</item>
+		<item>200</item>
 	</string-array>
 
 	<string-array name="pref_emu_video_gs_handler_values">

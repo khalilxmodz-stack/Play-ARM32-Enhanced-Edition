@@ -48,4 +48,13 @@
         <item name="colorPrimaryDark">#388E3C</item>
         <item name="colorAccent">#4CAF50</item>
     </style>
+
+    <style name="Carbon_Neon" parent="BaseTheme">
+        <item name="colorPrimary">#142033</item>
+        <item name="colorPrimaryDark">#070B14</item>
+        <item name="colorAccent">#00E5FF</item>
+        <item name="android:windowBackground">#0A101B</item>
+        <item name="android:navigationBarColor">#070B14</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
 </resources>

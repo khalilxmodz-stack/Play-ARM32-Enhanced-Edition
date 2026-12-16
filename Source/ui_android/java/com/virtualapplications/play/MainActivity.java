@@ -27,6 +27,7 @@ import android.view.View;
 import android.widget.*;
 import android.widget.GridView;
 
+import java.io.File;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.text.*;
@@ -122,8 +123,32 @@ public class MainActivity extends AppCompatActivity implements NavigationDrawerF
 		super.onDestroy();
 	}
 
+	private File ensurePISDirectory()
+	{
+		File externalFiles = getExternalFilesDir(null);
+		File baseDirectory = (externalFiles != null) ? externalFiles : getFilesDir();
+		File gamesDirectory = new File(baseDirectory, "P!S");
+		boolean needsCreation = !gamesDirectory.exists();
+		if(needsCreation && !gamesDirectory.mkdirs())
+		{
+			Log.e(Constants.TAG, "Unable to create P!S game directory: " + gamesDirectory.getAbsolutePath());
+			return null;
+		}
+		if(!gamesDirectory.isDirectory())
+		{
+			Log.e(Constants.TAG, "P!S game path is not a directory: " + gamesDirectory.getAbsolutePath());
+			return null;
+		}
+		if(needsCreation)
+		{
+			Toast.makeText(this, "P!S game folder created. Put your PS2 games there.", Toast.LENGTH_LONG).show();
+		}
+		return gamesDirectory;
+	}
+
 	private void Startup()
 	{
+		ensurePISDirectory();
 		NativeInterop.setFilesDirPath(getApplicationContext().getFilesDir().getAbsolutePath());
 		NativeInterop.setCacheDirPath(getApplicationContext().getCacheDir().getAbsolutePath());
 		NativeInterop.setAssetManager(getAssets());
@@ -522,6 +547,13 @@ public class MainActivity extends AppCompatActivity implements NavigationDrawerF
 				{
 					GameIndexer.startupScan();
 				}
+			}
+
+			File pisDirectory = ensurePISDirectory();
+			if(pisDirectory != null)
+			{
+				updateProgressText("Scanning P!S game folder...");
+				BootablesInterop.fullScanBootables(new String[]{pisDirectory.getAbsolutePath()});
 			}
 
 			List<UriPermission> uriPermissions = getContentResolver().getPersistedUriPermissions();

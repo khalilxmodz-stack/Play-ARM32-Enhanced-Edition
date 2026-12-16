@@ -16,7 +16,7 @@ public class ThemeManager
 	public static void applyTheme(Activity activity, final @Nullable Toolbar toolbar)
 	{
 		String positionString = PreferenceManager.getDefaultSharedPreferences(activity)
-				.getString(PREF_UI_THEME_SELECTION, "1");
+				.getString(PREF_UI_THEME_SELECTION, "7");
 		int position = Integer.parseInt(positionString);
 		int theme;
 		switch(position)
@@ -42,6 +42,9 @@ public class ThemeManager
 			break;
 		case 6:
 			theme = R.style.Green;
+			break;
+		case 7:
+			theme = R.style.Carbon_Neon;
 			break;
 		}
 		activity.getTheme().applyStyle(theme, true);

@@ -13,6 +13,7 @@
 #define PREF_PS2_ARCADE_IO_SERVER_PORT ("ps2.arcade.ioserver.port")
 
 #define PREF_PS2_LIMIT_FRAMERATE ("ps2.limitframerate")
+#define PREF_PS2_SPEED_FACTOR ("ps2.speedfactor")
 
 #define PREF_AUDIO_SPUBLOCKCOUNT ("audio.spublockcount")
 

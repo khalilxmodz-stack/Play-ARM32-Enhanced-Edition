@@ -2,6 +2,8 @@
 #include <exception>
 #include <memory>
 #include <climits>
+#include <algorithm>
+#include <vector>
 #include <fenv.h>
 #include "FpUtils.h"
 #include "make_unique.h"
@@ -93,7 +95,12 @@ CPS2VM::CPS2VM()
 	Framework::PathUtils::EnsurePathExists(GetStateDirectoryPath());
 
 	CAppConfig::GetInstance().RegisterPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE, true);
-	ReloadFrameRateLimit();
+	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_PS2_SPEED_FACTOR, 100);
+	int speedFactor = CAppConfig::GetInstance().GetPreferenceInteger(PREF_PS2_SPEED_FACTOR);
+	if((speedFactor < 25) || (speedFactor > 200)) speedFactor = 100;
+	m_eeFreqScaleNumerator = static_cast<uint32>(speedFactor);
+	m_eeFreqScaleDenominator = 100;
+	ReloadFrameRateLimitImpl();
 
 	CAppConfig::GetInstance().RegisterPreferenceInteger(PREF_AUDIO_SPUBLOCKCOUNT, 100);
 	ReloadSpuBlockCountImpl();
@@ -222,12 +229,26 @@ void CPS2VM::DestroySoundHandler()
 
 void CPS2VM::SetEeFrequencyScale(uint32 numerator, uint32 denominator)
 {
-	m_eeFreqScaleNumerator = numerator;
-	m_eeFreqScaleDenominator = denominator;
-	ReloadFrameRateLimit();
+	if((numerator == 0) || (denominator == 0)) return;
+	m_mailBox.SendCall([this, numerator, denominator]() {
+		m_eeFreqScaleNumerator = numerator;
+		m_eeFreqScaleDenominator = denominator;
+		ReloadFrameRateLimitImpl();
+	}, true);
 }
 
 void CPS2VM::ReloadFrameRateLimit()
+{
+	int speedFactor = CAppConfig::GetInstance().GetPreferenceInteger(PREF_PS2_SPEED_FACTOR);
+	if((speedFactor < 25) || (speedFactor > 200)) speedFactor = 100;
+	m_mailBox.SendCall([this, speedFactor]() {
+		m_eeFreqScaleNumerator = static_cast<uint32>(speedFactor);
+		m_eeFreqScaleDenominator = 100;
+		ReloadFrameRateLimitImpl();
+	}, true);
+}
+
+void CPS2VM::ReloadFrameRateLimitImpl()
 {
 	uint32 hRefreshRate = PS2::GS_NTSC_HSYNC_FREQ;
 	uint32 vRefreshRate = 60;
@@ -239,9 +260,10 @@ void CPS2VM::ReloadFrameRateLimit()
 	bool limitFrameRate = CAppConfig::GetInstance().GetPreferenceBoolean(PREF_PS2_LIMIT_FRAMERATE);
 	m_frameLimiter.SetFrameRate(limitFrameRate ? vRefreshRate : 0);
 
-	//At 1x scale, IOP runs 8 times slower than EE
+	// Apply the same global speed factor to EE, IOP, and frame timing.
+	// Keeping the per-step EE/IOP ratio constant slows or accelerates the whole VM.
 	uint32 eeFreqScaled = PS2::EE_CLOCK_FREQ * m_eeFreqScaleNumerator / m_eeFreqScaleDenominator;
-	m_iopTickStep = (m_eeTickStep / 8) * m_eeFreqScaleDenominator / m_eeFreqScaleNumerator;
+	m_iopTickStep = (m_eeTickStep / 8);
 
 	m_hblankTicksTotal = eeFreqScaled / hRefreshRate;
 
@@ -249,7 +271,9 @@ void CPS2VM::ReloadFrameRateLimit()
 	m_onScreenTicksTotal = frameTicks * 9 / 10;
 	m_vblankTicksTotal = frameTicks / 10;
 
-	m_spuUpdateTicksTotal = (static_cast<int64>(eeFreqScaled) << SPU_UPDATE_TICKS_PRECISION) / (static_cast<int64>(DST_SAMPLE_RATE));
+	// SPU advances in real PS2 sample time; its output is time-stretched in UpdateSpu().
+	// Do not scale this threshold with EE speed, otherwise audio would remain at 1x.
+	m_spuUpdateTicksTotal = (static_cast<int64>(PS2::EE_CLOCK_FREQ) << SPU_UPDATE_TICKS_PRECISION) / (static_cast<int64>(DST_SAMPLE_RATE));
 	m_spuUpdateTicksTotal *= static_cast<int64>(SAMPLES_PER_UPDATE);
 }
 
@@ -803,7 +827,36 @@ void CPS2VM::UpdateSpu()
 		if(m_soundHandler)
 		{
 			m_soundHandler->RecycleBuffers();
-			m_soundHandler->Write(m_samples, BLOCK_SIZE * m_spuBlockCount, DST_SAMPLE_RATE);
+			const unsigned int inputSampleCount = BLOCK_SIZE * m_spuBlockCount;
+			const uint32 speedNumerator = std::max<uint32>(m_eeFreqScaleNumerator, 1);
+			const uint32 speedDenominator = std::max<uint32>(m_eeFreqScaleDenominator, 1);
+			if(speedNumerator == speedDenominator)
+			{
+				m_soundHandler->Write(m_samples, inputSampleCount, DST_SAMPLE_RATE);
+			}
+			else
+			{
+				const uint64 inputFrameCount = inputSampleCount / 2;
+				const uint64 outputFrameCount = (inputFrameCount * speedDenominator) / speedNumerator;
+				std::vector<int16> stretchedSamples(static_cast<size_t>(outputFrameCount * 2));
+				for(uint64 outputFrame = 0; outputFrame < outputFrameCount; outputFrame++)
+				{
+					const uint64 sourcePosition = outputFrame * speedNumerator;
+					uint64 sourceFrame = sourcePosition / speedDenominator;
+					const uint32 fraction = static_cast<uint32>(sourcePosition % speedDenominator);
+					if(sourceFrame >= inputFrameCount) sourceFrame = inputFrameCount - 1;
+					const uint64 nextFrame = std::min<uint64>(sourceFrame + 1, inputFrameCount - 1);
+					for(uint32 channel = 0; channel < 2; channel++)
+					{
+						const int32 first = m_samples[sourceFrame * 2 + channel];
+						const int32 second = m_samples[nextFrame * 2 + channel];
+						const int64 blended = static_cast<int64>(first) * (speedDenominator - fraction) +
+						                      static_cast<int64>(second) * fraction;
+						stretchedSamples[outputFrame * 2 + channel] = static_cast<int16>(blended / speedDenominator);
+					}
+				}
+				m_soundHandler->Write(stretchedSamples.data(), static_cast<unsigned int>(outputFrameCount * 2), DST_SAMPLE_RATE);
+			}
 		}
 		m_currentSpuBlock = 0;
 	}
@@ -891,7 +944,7 @@ void CPS2VM::OnExecutableChange()
 
 void CPS2VM::OnCrtModeChange()
 {
-	ReloadFrameRateLimit();
+	ReloadFrameRateLimitImpl();
 }
 
 void CPS2VM::EmuThread()

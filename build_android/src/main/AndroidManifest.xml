@@ -24,7 +24,7 @@
 		android:banner="@drawable/ic_banner"
 		android:logo="@drawable/ic_logo"
 		android:isGame="true"
-		android:theme="@style/Blue"
+		android:theme="@style/Carbon_Neon"
 		android:requestLegacyExternalStorage="true"
 		android:allowNativeHeapPointerTagging="false"
 		android:hasFragileUserData="true"

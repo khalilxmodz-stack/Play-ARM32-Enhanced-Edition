@@ -139,6 +139,7 @@ private:
 	void DestroySoundHandlerImpl();
 
 	void ReloadSpuBlockCountImpl();
+	void ReloadFrameRateLimitImpl();
 
 	void UpdateEe();
 	void UpdateIop();

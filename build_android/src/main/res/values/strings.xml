@@ -57,6 +57,9 @@
 	<string name="pref_emu_general_pad_display_title">Show Virtual Pad</string>
 	<string name="pref_emu_general_pad_display_summary">Enables display of on-screen virtual controller pad</string>
 
+	<string name="pref_emu_general_speed_title">Emulation Speed</string>
+	<string name="pref_emu_general_speed_summary">0.25x to 2.0x. Lower values slow the game simulation and reduce CPU workload; 1.0x is normal speed.</string>
+
 	<string name="pref_emu_general_limit_frame_rate_title">Cap Frame Rate</string>
 	<string name="pref_emu_general_limit_frame_rate_summary">Cap Frame Rate to Video Refresh Rate</string>
 
@@ -65,6 +68,7 @@
 	<string name="pref_emu_video_gs_handler_title">GS Handler</string>
 
 	<string name="pref_emu_video_res_factor_title">Set Resolution Factor</string>
+	<string name="pref_emu_video_res_factor_summary">Use 1x on slower phones to reduce GPU workload and improve frame consistency.</string>
 
 	<string name="pref_emu_video_widescreen_title">Resize Output to Widescreen</string>
 	<string name="pref_emu_video_widescreen_summary">Resizes video to 16:9 ratio</string>
@@ -112,6 +116,17 @@
 		<item>Teal</item>
 		<item>Dark Purple</item>
 		<item>Green</item>
+		<item>Carbon Neon (P!S)</item>
+	</string-array>
+
+	<string-array name="pref_emu_general_speed_entries">
+		<item>0.25x</item>
+		<item>0.50x</item>
+		<item>0.75x</item>
+		<item>1.00x (Normal)</item>
+		<item>1.25x</item>
+		<item>1.50x</item>
+		<item>2.00x</item>
 	</string-array>
 
 	<string-array name="pref_emu_video_gs_handler_entries">
@@ -120,7 +135,7 @@
 	</string-array>
 
 	<string-array name="pref_emu_video_res_factor_entries">
-		<item>1x</item>
+		<item>1x (Fastest)</item>
 		<item>2x</item>
 		<item>4x</item>
 		<item>8x</item>
