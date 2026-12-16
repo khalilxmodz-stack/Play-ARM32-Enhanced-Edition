@@ -3,48 +3,64 @@ name: Bootstrap Play! ARM32 source
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   import-upstream:
-    name: Import upstream Play! source and apply ARM32 target
+    name: Import upstream Play! source and initialize ARM32
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      imported: ${{ steps.import.outputs.imported }}
     steps:
-      - name: Check out the newly created project
+      - name: Check out target main branch
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          ref: main
+          fetch-depth: 0
 
-      - name: Import full upstream source and initialize the ARM32 port
+      - name: Import upstream source as a regular merge
+        id: import
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
 
-          UPSTREAM_DIR="$RUNNER_TEMP/Play-upstream"
-          git clone --recurse-submodules https://github.com/jpd002/Play-.git "$UPSTREAM_DIR"
+          if [[ -f Source/CMakeLists.txt && -f .gitmodules ]]; then
+            echo "Upstream source is already present; nothing to import."
+            echo "imported=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
-          mkdir -p "$UPSTREAM_DIR/.github/workflows" "$UPSTREAM_DIR/docs"
-          cp "$GITHUB_WORKSPACE/.github/workflows/android-arm32.yml" "$UPSTREAM_DIR/.github/workflows/android-arm32.yml"
+          git remote add upstream https://github.com/jpd002/Play-.git
+          git fetch --no-tags upstream master
+          git merge --no-commit --allow-unrelated-histories -X theirs upstream/master
 
-          python3 - "$UPSTREAM_DIR/build_android/build.gradle" <<'PY'
-          import pathlib
-          import sys
+          # Preserve this repository's CI workflows exactly as committed on target main.
+          # Upstream workflows are intentionally not imported: the project uses its own ARM32 CI.
+          find .github/workflows -maxdepth 1 -type f \
+            ! -name 'android-arm32.yml' \
+            ! -name 'bootstrap.yml' \
+            -delete
+          find .github/workflows -mindepth 1 -type d -empty -delete
 
-          path = pathlib.Path(sys.argv[1])
-          content = path.read_text()
+          python3 - <<'PY'
+          from pathlib import Path
+
+          gradle = Path("build_android/build.gradle")
+          text = gradle.read_text()
           old = "abiFilters 'armeabi-v7a', 'x86', 'x86_64', 'arm64-v8a'"
           new = "abiFilters 'armeabi-v7a'"
-          if old not in content:
-              raise SystemExit("Expected upstream ABI filter was not found; refusing to patch an unexpected Gradle file.")
-          path.write_text(content.replace(old, new, 1))
-          PY
+          if old not in text:
+              raise SystemExit("Could not find the expected upstream ABI filter; refusing an unsafe patch.")
+          gradle.write_text(text.replace(old, new, 1))
 
-          cat > "$UPSTREAM_DIR/README.md" <<'EOF'
-          # Play! ARM32 Enhanced Edition
+          Path("docs").mkdir(exist_ok=True)
+          Path("README.md").write_text("""# Play! ARM32 Enhanced Edition
 
           An ARMv7-only Android adaptation of the open-source Play! PlayStation 2 emulator.
 
@@ -53,10 +69,10 @@ jobs:
           - Android native ABI: armeabi-v7a only.
           - Native implementation: C and C++.
           - Graphics: upstream Android OpenGL ES and Vulkan backends.
-          - CPU execution: upstream JIT/code-generation path, subject to ARMv7 validation.
+          - CPU execution: the upstream JIT/code-generation path, with ARMv7 validation and profiling.
           - SIMD: ARM NEON where supported by the selected build configuration.
 
-          This project focuses on correctness, reproducible builds, measured performance improvements, and compatibility on 32-bit ARM devices. It does not claim that every PlayStation 2 game will run at full speed.
+          This project prioritizes correctness, reproducible builds, measured performance improvements, and compatibility on 32-bit ARM devices. It does not claim that every PS2 game will run at full speed.
 
           ## Upstream and licensing
 
@@ -64,31 +80,30 @@ jobs:
 
           ## Building
 
-          The Android ARM32 GitHub Actions workflow builds and verifies an unsigned APK for armeabi-v7a only. It uses the Android SDK, NDK, CMake, and Gradle wrapper versions declared by the project.
+          The Android ARM32 GitHub Actions workflow builds and verifies an unsigned APK for armeabi-v7a only.
 
           ## Performance roadmap
 
-          See [docs/ARM32_PERFORMANCE_ROADMAP.md](docs/ARM32_PERFORMANCE_ROADMAP.md) for the staged optimization plan.
+          See [docs/ARM32_PERFORMANCE_ROADMAP.md](docs/ARM32_PERFORMANCE_ROADMAP.md).
 
           ## BIOS and game images
 
           Play! uses a built-in high-level emulation BIOS; an external PS2 BIOS file is not required by the upstream emulator. Use only game images that you are legally entitled to use.
-          EOF
+          """)
 
-          cat > "$UPSTREAM_DIR/docs/ARM32_PERFORMANCE_ROADMAP.md" <<'EOF'
-          # ARM32 Performance Roadmap
+          Path("docs/ARM32_PERFORMANCE_ROADMAP.md").write_text("""# ARM32 Performance Roadmap
 
           ## Phase 0 — Reproducible baseline
 
-          - Keep the Android application restricted to armeabi-v7a.
-          - Build with the upstream Android NDK, CMake, and Gradle versions.
+          - Restrict the Android application to armeabi-v7a.
+          - Build with the Android SDK, NDK, CMake, and Gradle versions declared by the project.
           - Verify that the packaged native library is ELF32/ARM and that no 64-bit or x86 ABI is present.
           - Record per-game frame rate, frame-time percentiles, CPU utilization, memory use, and thermal state before changing performance-sensitive code.
 
-          ## Phase 1 — ARMv7 execution and JIT audit
+          ## Phase 1 — ARMv7 JIT validation
 
-          - Trace the existing MIPS JIT/code-generation path into the CodeGen dependency.
-          - Confirm which ARM32 host backends are selected by the Android toolchain.
+          - The upstream CodeGen dependency contains an AArch32 code generator and selects it for the ARM EABI build.
+          - Confirm that the Android toolchain defines the expected ARM EABI macros and selects this backend in the actual APK build.
           - Identify interpreter fallbacks, code-cache misses, dispatch overhead, and expensive helper calls.
           - Add correctness tests before changing generated instruction sequences.
 
@@ -108,26 +123,33 @@ jobs:
           ## Phase 4 — Validation and compatibility
 
           - Run available unit tests and Android build verification.
-          - Maintain a small repeatable game test set with known boot and rendering checkpoints.
+          - Maintain a repeatable game test set with known boot and rendering checkpoints.
           - Reject optimizations that improve average FPS but introduce timing, audio, or rendering regressions.
 
           ## Measurement policy
 
           No performance gain is claimed until it is measured on the same device, game, scene, resolution, and thermal conditions against a recorded baseline. Correct emulation takes priority over speed.
-          EOF
+          """)
 
-          git -C "$UPSTREAM_DIR" config user.name "github-actions[bot]"
-          git -C "$UPSTREAM_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C "$UPSTREAM_DIR" add README.md build_android/build.gradle docs/ARM32_PERFORMANCE_ROADMAP.md .github/workflows/android-arm32.yml
-          git -C "$UPSTREAM_DIR" commit -m "Initialize Android ARM32 enhanced edition"
+          git add -A
+          if [[ -n "$(git ls-files -u)" ]]; then
+            echo "Unexpected merge conflicts remain."
+            git status --short
+            exit 1
+          fi
 
-          git -C "$UPSTREAM_DIR" remote add target "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git -C "$UPSTREAM_DIR" push target '+refs/tags/*:refs/tags/*'
-          git -C "$UPSTREAM_DIR" push --force-with-lease="refs/heads/main:${GITHUB_SHA}" target HEAD:refs/heads/main
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Merge upstream Play! source and initialize ARM32 port"
+
+          # Upstream history is merged with target main as the first parent, so this is a fast-forward push.
+          git push origin HEAD:refs/heads/main
+          echo "imported=true" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build imported ARM32 source
     needs: import-upstream
+    if: needs.import-upstream.outputs.imported == 'true'
     uses: ./.github/workflows/android-arm32.yml
     permissions:
       contents: read
